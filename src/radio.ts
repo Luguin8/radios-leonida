@@ -16,6 +16,9 @@ const activeId = () =>
   currentId ?? TrackPlayer.getActiveMediaItem()?.mediaId ?? getState().station ?? null;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Si la radio tiene algo para reproducir. */
+export const hasAudio = (id: string) => Boolean(getEntry(id).audio) || id in DEMOS;
+
 /** Qué suena en una radio: el audio cargado o, si no hay, el de prueba. */
 export function getSource(id: string) {
   const { audio, duration } = getEntry(id);
@@ -85,7 +88,7 @@ export async function tune(id: string): Promise<void> {
 
 /** Siguiente o anterior, salteando las radios sin audio cargado. */
 export function step(direction: 1 | -1): Promise<void> {
-  const loaded = STATIONS.map((s) => s.id).filter((id) => getSource(id));
+  const loaded = STATIONS.map((s) => s.id).filter(hasAudio);
   const target = neighbor(loaded, activeId(), direction);
   return target ? tune(target) : Promise.resolve();
 }

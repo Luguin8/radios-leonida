@@ -230,3 +230,65 @@ test('auriculares sin nada cargado: play sintoniza la última radio', async () =
   assert.equal(state.playing, true);
   assert.equal(library.radioState.frozenAt, null);
 });
+
+// ---- carga de archivos ----
+const compile = (name) => {
+  const source = fs.readFileSync(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
+  });
+  fs.writeFileSync(path.join(out, `${name}.js`), outputText);
+};
+compile('match');
+compile('importFolder');
+const { stationOf, kindOf } = load('match');
+const ids = load('stations').STATIONS.map((s) => s.id);
+
+test('reconoce la radio por el nombre del archivo', () => {
+  for (const [name, id] of [
+    ['flashfm.mp3', 'flash'],
+    ['GTA 6_ COCOTEO FM – RADIO COMPLETA [BUsU9OE23mM].mp3', 'cocoteo'],
+    ['GTA 6_ LA OLA FM – RADIO COMPLETA.mp3', 'la-ola'],
+    ['Dirty South Classics - GTA VI Full Radio (Trina).mp3', 'dirty-south'],
+    ['GTA 6 - Emotion 98.3 ｜ Full Radio Station.mp3', 'emotion'],
+    ['GTA 6： VICE CITY FM – RADIO COMPLETA.mp3', 'vice-city'],
+    ['WorldWide FM Radio - GTA VI Soundtrack.mp3', 'worldwide'],
+    ['Afro Bank FM.m4a', 'afrobank'],
+    ['vcrr.png', 'vcrr'],
+    ['una canción cualquiera.mp3', null],
+    ['Flash FM y Honey FM.mp3', null],
+  ]) {
+    assert.equal(stationOf(name, ids), id, name);
+  }
+  assert.equal(kindOf('a.MP3'), 'audio');
+  assert.equal(kindOf('a.webp'), 'image');
+  assert.equal(kindOf('mp3'), null);
+});
+
+fs.mkdirSync(path.join(out, 'node_modules/expo-file-system'), { recursive: true });
+fs.writeFileSync(path.join(out, 'node_modules/expo-file-system/legacy.js'), `
+  const tree = (exports.tree = {});
+  exports.StorageAccessFramework = {
+    requestDirectoryPermissionsAsync: async () => ({ granted: true, directoryUri: 'root' }),
+    readDirectoryAsync: async (uri) => { if (!tree[uri]) throw new Error('no es carpeta'); return tree[uri]; },
+  };
+`);
+
+test('carga desde carpeta: solo agrega lo que falta, sin reemplazar', async () => {
+  const { tree } = load('node_modules/expo-file-system/legacy.js');
+  const doc = (file) => `content://x/tree/primary%3ARadios/document/primary%3ARadios%2F${encodeURIComponent(file)}`;
+  Object.assign(tree, {
+    root: [doc('Honey FM.mp3'), doc('flashfm.mp3'), doc('notas.txt'), doc('Logos')],
+    [doc('Logos')]: [doc('Logos/honey.png'), doc('Logos/flash.png')],
+  });
+  library.entries = { honey: { audio: 'ya-estaba.mp3' } };
+  const added = [];
+  library.addFile = async (id, kind, from, extension) => {
+    added.push(`${id} ${kind} ${extension}`);
+    library.entries[id] = { ...library.entries[id], [kind]: 'nuevo' };
+  };
+  const result = await load('importFolder').importFolder(() => {});
+  assert.deepEqual(result, { found: 4, added: 3 });
+  assert.deepEqual(added.sort(), ['flash audio mp3', 'flash image png', 'honey image png']);
+  assert.equal(library.entries.honey.audio, 'ya-estaba.mp3');
+});

@@ -18,10 +18,20 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.luguin8.radiosleonida"
+      "package": "com.luguin8.radiosleonida",
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.VIBRATE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "platforms": [
       "android"
+    ],
+    "plugins": [
+      "./plugins/offline.js"
     ]
   }
 }

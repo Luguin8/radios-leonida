@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ImportButton } from './ImportButton';
 import { condensed } from './theme';
 
 const CONTROLS = [
@@ -14,6 +15,10 @@ const CONTROLS = [
   ['BARRA DE ABAJO', 'Arrastrala para ir directo a cualquier radio.'],
   ['ADELANTAR', 'Mantené apretado el nombre de la radio: +30 s, +5 min o +30 min. Adelanta todas.'],
   ['LOGOS APAGADOS', 'Esas radios no tienen audio y se saltean.'],
+  [
+    'AGREGAR RADIOS',
+    'Elegí una carpeta con audios y logos que nombren a cada radio. Solo suma los que faltan: nunca cambia ni borra.',
+  ],
   [
     'AURICULARES Y PANTALLA BLOQUEADA',
     'Play y pausa prenden y apagan. Siguiente y anterior cambian de radio (en muchos auriculares: doble y triple toque).',
@@ -52,6 +57,7 @@ export function Help({ style }: { style?: StyleProp<ViewStyle> }) {
                   <Text style={styles.text}>{text}</Text>
                 </View>
               ))}
+              <ImportButton label="AGREGAR RADIOS" />
             </ScrollView>
             <Pressable style={styles.close} onPress={close}>
               <Text style={styles.title}>CERRAR</Text>

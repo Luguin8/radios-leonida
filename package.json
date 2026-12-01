@@ -3,17 +3,15 @@
   "version": "1.0.0",
   "main": "index.ts",
   "scripts": {
-    "start": "expo start --dev-client",
+    "start": "expo start",
     "android": "expo run:android",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.test.mjs",
-    "apk": "npx eas-cli@latest build -p android --profile preview",
-    "apk:dev": "npx eas-cli@latest build -p android --profile development"
+    "apk": "npx eas-cli@latest build -p android --profile preview"
   },
   "dependencies": {
     "@rntp/player": "^5.13.0",
     "expo": "~55.0.32",
-    "expo-dev-client": "~55.0.41",
     "expo-file-system": "~55.0.26",
     "expo-status-bar": "~55.0.6",
     "react": "19.2.0",
@@ -24,5 +22,6 @@
     "@types/react": "~19.2.2",
     "typescript": "~5.9.2"
   },
-  "private": true
+  "private": true,
+  "license": "MIT"
 }

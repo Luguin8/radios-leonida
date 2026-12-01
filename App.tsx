@@ -1,7 +1,8 @@
-import { useActiveMediaItem, useIsPlaying } from '@rntp/player';
+import { useIsPlaying } from '@rntp/player';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   GestureResponderEvent,
   Image,
   Pressable,
@@ -13,9 +14,11 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { Help } from './src/Help';
-import { fileUri, useLibrary, useRadioState } from './src/library';
-import { getSource, pauseAll, skip, step, togglePlay, tune } from './src/radio';
+import { ImportButton } from './src/ImportButton';
+import { Entry, fileUri, useLibrary, useRadioState } from './src/library';
+import { getSource, hasAudio, pauseAll, skip, togglePlay, tune } from './src/radio';
 import { STATIONS } from './src/stations';
+import { nearest } from './src/sync';
 import { condensed } from './src/theme';
 import { Logo, VISIBLE, Wheel } from './src/Wheel';
 
@@ -29,39 +32,51 @@ const SWIPE = 50; // arrastre mínimo para cambiar de radio en el centro
 
 export default function App() {
   const library = useLibrary();
-  const activeId = useActiveMediaItem()?.mediaId;
   const playing = useIsPlaying();
   const [showSkips, setShowSkips] = useState(false);
   const [preview, setPreview] = useState<number | null>(null); // radio que se está eligiendo
-  const [pull, setPull] = useState(0); // cuánto se arrastró el cuadro grande
   const [area, setArea] = useState({ width: 0, height: 0 });
   const radio = useRadioState();
   const { width, height } = useWindowDimensions();
   const barWidth = useRef(1);
   const swipeFrom = useRef(0);
+  // Cuánto se arrastró el cuadro grande; animado para no redibujar toda la pantalla.
+  const pull = useRef(new Animated.Value(0)).current;
+
+  // El botón cambia al tocarlo, sin esperar la confirmación del reproductor.
+  const [expected, setExpected] = useState<boolean | null>(null);
+  useEffect(() => setExpected(null), [playing]);
+  const on = expected ?? playing;
 
   const frozen = radio.frozenAt !== null;
-  // Sin nada sonando se muestra la última radio, o la primera con audio.
-  const shownId = activeId ?? radio.station ?? STATIONS.find((s) => getSource(s.id))?.id;
-  const index = preview ?? Math.max(0, STATIONS.findIndex((s) => s.id === shownId));
+  const available = STATIONS.map((s) => hasAudio(s.id));
+  // La radio elegida se guarda al instante, sin esperar al reproductor.
+  const saved = radio.station && hasAudio(radio.station) ? radio.station : undefined;
+  const shownId = saved ?? STATIONS[available.indexOf(true)]?.id;
+  // Mientras no haya ningún audio propio se ofrece cargarlos.
+  const firstUse = !STATIONS.some((s) => library[s.id]?.audio);
+  const tuned = Math.max(0, STATIONS.findIndex((s) => s.id === shownId));
+  const index = preview ?? tuned;
   const station = STATIONS[index];
   const source = getSource(station.id);
   const image = library[station.id]?.image;
-  const available = STATIONS.map((s) => getSource(s.id) !== null);
 
   const landscape = width > height;
   const room = width - 56 - (landscape ? SIDE_WIDTH * 2 + 48 : 0);
   const tile = Math.floor(Math.min(room / VISIBLE, landscape ? 80 : 120));
   const big = Math.max(0, Math.floor(Math.min(area.width - 48, area.height)));
 
-  // Cuando la radio elegida ya está sonando, se deja de previsualizar.
-  useEffect(() => setPreview(null), [activeId]);
-
   function select(target: number) {
     const { id } = STATIONS[target];
-    setPreview(id === activeId ? null : target);
+    setPreview(null);
     // Elegir la radio actual estando apagada la vuelve a encender.
-    if (id !== activeId || !playing) tune(id);
+    if (id !== radio.station || !playing) tune(id);
+  }
+
+  /** Radio siguiente o anterior con audio. */
+  function move(direction: 1 | -1) {
+    const target = nearest(available, index + direction, direction);
+    if (target !== null) select(target);
   }
 
   /** Radio con audio más cercana al punto de la barra que se está tocando. */
@@ -73,19 +88,30 @@ export default function App() {
     return closest ?? index;
   };
 
-  const turnOn = () => (activeId ? togglePlay() : tune(station.id));
+  const turnOn = () => {
+    setExpected(true);
+    return saved ? togglePlay() : tune(station.id);
+  };
+  const turnOff = () => {
+    setExpected(false);
+    return togglePlay();
+  };
+  const freeze = () => {
+    setExpected(false);
+    pauseAll();
+  };
 
   const actions = (
     <View style={[styles.actions, landscape && styles.actionsColumn]}>
       <Action
         icon="cross"
-        label={playing ? 'TURN OFF' : 'TURN ON'}
-        onPress={playing ? togglePlay : turnOn}
+        label={on ? 'TURN OFF' : 'TURN ON'}
+        onPress={on ? turnOff : turnOn}
       />
       <Action
         icon={frozen ? 'play' : 'pause'}
         label={frozen ? 'RESUME' : 'PAUSE ALL'}
-        onPress={frozen ? turnOn : pauseAll}
+        onPress={frozen ? turnOn : freeze}
       />
     </View>
   );
@@ -124,15 +150,15 @@ export default function App() {
       onStartShouldSetResponder={() => true}
       onResponderTerminationRequest={() => false}
       onResponderGrant={(event) => (swipeFrom.current = event.nativeEvent.pageX)}
-      onResponderMove={(event) => setPull(event.nativeEvent.pageX - swipeFrom.current)}
+      onResponderMove={(event) => pull.setValue(event.nativeEvent.pageX - swipeFrom.current)}
       onResponderRelease={(event) => {
         const distance = event.nativeEvent.pageX - swipeFrom.current;
-        setPull(0);
-        if (Math.abs(distance) > SWIPE) step(distance < 0 ? 1 : -1);
+        pull.setValue(0);
+        if (Math.abs(distance) > SWIPE) move(distance < 0 ? 1 : -1);
       }}
-      onResponderTerminate={() => setPull(0)}
+      onResponderTerminate={() => pull.setValue(0)}
     >
-      <View
+      <Animated.View
         pointerEvents="none"
         style={[
           styles.cover,
@@ -140,18 +166,18 @@ export default function App() {
         ]}
       >
         <View style={[styles.fill, styles.centered, !source && styles.empty]}>
-          <Logo station={station} image={image} textSize={Math.max(1, Math.floor(big / 6))} />
+          <Preloaded library={library} available={available} current={index} />
+          {!image && <Logo station={station} textSize={Math.max(1, Math.floor(big / 6))} />}
         </View>
-      </View>
+      </Animated.View>
     </View>
   );
 
   return (
     <SafeAreaProvider>
-      <View style={[styles.screen, { backgroundColor: station.color }]}>
-        {image && (
-          <Image source={{ uri: fileUri(image) }} blurRadius={30} style={StyleSheet.absoluteFill} />
-        )}
+      <View style={[styles.screen, { backgroundColor: STATIONS[tuned].color }]}>
+        {/* El fondo sigue a la radio sintonizada, no a la que pasa mientras se elige. */}
+        <Preloaded library={library} available={available} current={tuned} blur={30} />
         <View style={styles.shade} />
         <StatusBar style="light" />
         <SafeAreaView style={styles.fill}>
@@ -165,7 +191,7 @@ export default function App() {
                   <Text style={styles.label}>RADIO</Text>
                 </View>
               )}
-              <Chevron direction={-1} />
+              <Chevron direction={-1} onPress={() => move(-1)} />
               <Wheel
                 index={index}
                 tile={tile}
@@ -174,7 +200,7 @@ export default function App() {
                 onPreview={setPreview}
                 onSelect={select}
               />
-              <Chevron direction={1} />
+              <Chevron direction={1} onPress={() => move(1)} />
               {landscape && <View style={styles.side}>{actions}</View>}
             </View>
 
@@ -191,7 +217,7 @@ export default function App() {
             )}
 
             <View style={[styles.row, styles.bar]}>
-              <Bumper label="L1" onPress={() => step(-1)} />
+              <Bumper label="L1" onPress={() => move(-1)} />
               {/* Barra deslizable: se arrastra para recorrer las radios. */}
               <View
                 style={styles.slider}
@@ -212,8 +238,10 @@ export default function App() {
                   />
                 </View>
               </View>
-              <Bumper label="R1" onPress={() => step(1)} />
+              <Bumper label="R1" onPress={() => move(1)} />
             </View>
+
+            {firstUse && <ImportButton label="CARGAR MIS RADIOS" />}
 
             {!landscape && actions}
           </View>
@@ -223,6 +251,36 @@ export default function App() {
   );
 }
 
+type PreloadedProps = {
+  library: Record<string, Entry>;
+  available: boolean[];
+  current: number;
+  blur?: number;
+};
+
+/**
+ * Las imágenes de todas las radios con audio, cargadas desde el principio: cambiar
+ * de radio solo muestra la que ya estaba lista.
+ */
+const Preloaded = memo(
+  function Preloaded({ library, available, current, blur }: PreloadedProps) {
+    return STATIONS.map((station, i) => {
+      const image = library[station.id]?.image;
+      if (!image || !(available[i] || i === current)) return null;
+      return (
+        <Image
+          key={station.id}
+          source={{ uri: fileUri(image) }}
+          blurRadius={blur}
+          fadeDuration={0}
+          style={[StyleSheet.absoluteFill, styles.picture, i !== current && styles.hidden]}
+        />
+      );
+    });
+  },
+  (a, b) => a.library === b.library && a.current === b.current && a.available.join() === b.available.join(),
+);
+
 /** Botón redondo como los del control, con su texto al lado. */
 function Action(props: { icon: 'cross' | 'pause' | 'play'; label: string; onPress: () => void }) {
   const { icon, label, onPress } = props;
@@ -231,7 +289,7 @@ function Action(props: { icon: 'cross' | 'pause' | 'play'; label: string; onPres
       style={({ pressed }) => [styles.action, pressed && styles.pressed]}
       hitSlop={8}
       accessibilityRole="button"
-      onPress={onPress}
+      onPressIn={onPress} // al apoyar el dedo, sin esperar a que se levante
     >
       <View style={styles.circle}>
         {icon === 'cross' && (
@@ -253,13 +311,13 @@ function Action(props: { icon: 'cross' | 'pause' | 'play'; label: string; onPres
   );
 }
 
-function Chevron({ direction }: { direction: 1 | -1 }) {
+function Chevron({ direction, onPress }: { direction: 1 | -1; onPress: () => void }) {
   return (
     <Pressable
-      style={styles.chevron}
+      style={({ pressed }) => [styles.chevron, pressed && styles.pressed]}
       hitSlop={12}
       accessibilityLabel={direction === 1 ? 'Siguiente' : 'Anterior'}
-      onPress={() => step(direction)}
+      onPressIn={onPress}
     >
       <View style={[styles.arrow, { transform: [{ rotate: direction === 1 ? '45deg' : '-135deg' }] }]} />
     </Pressable>
@@ -272,7 +330,7 @@ function Bumper({ label, onPress }: { label: string; onPress: () => void }) {
       style={({ pressed }) => [styles.bumper, pressed && styles.pressed]}
       hitSlop={12}
       accessibilityRole="button"
-      onPress={onPress}
+      onPressIn={onPress}
     >
       <Text style={styles.bumperText}>{label}</Text>
     </Pressable>
@@ -289,6 +347,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   label: { ...condensed, fontSize: 20, letterSpacing: 1 },
   empty: { opacity: 0.25 },
+  picture: { width: '100%', height: '100%' },
+  hidden: { opacity: 0 },
   chevron: { width: 24, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch' },
   arrow: { width: 10, height: 10, borderTopWidth: 2, borderRightWidth: 2, borderColor: '#fff' },
   middle: { flex: 1, flexDirection: 'row', alignSelf: 'stretch' },

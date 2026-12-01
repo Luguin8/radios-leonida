@@ -1,5 +1,5 @@
 /** La rueda de logos de arriba: se gira con el dedo y no tiene principio ni fin. */
-import { useEffect, useRef } from 'react';
+import { memo, useCallback, useEffect, useRef } from 'react';
 import {
   Image,
   NativeScrollEvent,
@@ -20,7 +20,7 @@ export const VISIBLE = 5; // logos a la vista, con la radio actual en el medio
 const SIDE = (VISIBLE - 1) / 2;
 const COUNT = STATIONS.length;
 // Varias vueltas seguidas: siempre se vuelve a la del medio, que se ve igual.
-const LAPS = 5;
+const LAPS = 3;
 const MIDDLE = COUNT * Math.floor(LAPS / 2);
 const ITEMS = Array.from({ length: LAPS }, () => STATIONS).flat();
 
@@ -39,6 +39,12 @@ export function Wheel({ index, tile, available, images, onPreview, onSelect }: P
   const position = useRef(MIDDLE + index); // logo que está en el medio
   const spinning = useRef(false); // la está moviendo el dedo (o su impulso)
   const start = useRef(0);
+  // Una sola función para todos los logos, así no se redibujan sin necesidad.
+  const latest = useRef({ available, onSelect });
+  latest.current = { available, onSelect };
+  const press = useCallback((i: number) => {
+    if (latest.current.available[i]) latest.current.onSelect(i);
+  }, []);
 
   const scrollTo = (target: number, animated: boolean) =>
     list.current?.scrollTo({ x: (target - SIDE) * tile, animated });
@@ -66,7 +72,8 @@ export function Wheel({ index, tile, available, images, onPreview, onSelect }: P
     const landed = centered(event);
     const current = landed % COUNT;
     const direction = Math.sign(landed - start.current) as -1 | 0 | 1;
-    const target = nearest(available, current, direction);    if (target === null) return;
+    const target = nearest(available, current, direction);
+    if (target === null) return;
     let delta = wheelDelta(current, target, COUNT);
     if (direction === 1) delta = (target - current + COUNT) % COUNT;
     if (direction === -1) delta = -((current - target + COUNT) % COUNT);
@@ -97,33 +104,60 @@ export function Wheel({ index, tile, available, images, onPreview, onSelect }: P
       {ITEMS.map((station, place) => {
         const i = place % COUNT;
         return (
-          <Pressable
+          <Item
             key={place}
-            accessibilityLabel={station.name}
-            accessibilityState={{ disabled: !available[i] }}
-            style={{ width: tile, height: tile, padding: 3 }}
-            onPress={() => available[i] && onSelect(i)}
-          >
-            <View
-              style={[
-                styles.logo,
-                { backgroundColor: station.color },
-                !available[i] && styles.disabled,
-                i === index && styles.selected,
-              ]}
-            >
-              <Logo station={station} image={images[i]} textSize={15} />
-            </View>
-          </Pressable>
+            index={i}
+            station={station}
+            image={images[i]}
+            tile={tile}
+            disabled={!available[i]}
+            selected={i === index}
+            onPress={press}
+          />
         );
       })}
     </ScrollView>
   );
 }
 
+type ItemProps = {
+  index: number;
+  station: Station;
+  image?: string;
+  tile: number;
+  disabled: boolean;
+  selected: boolean;
+  onPress: (index: number) => void;
+};
+
+/** Un logo de la rueda. Solo se redibuja si cambia algo suyo. */
+const Item = memo(function Item(props: ItemProps) {
+  const { index, station, image, tile, disabled, selected, onPress } = props;
+  return (
+    <Pressable
+      accessibilityLabel={station.name}
+      accessibilityState={{ disabled }}
+      style={{ width: tile, height: tile, padding: 3 }}
+      onPress={() => onPress(index)}
+    >
+      <View
+        style={[
+          styles.logo,
+          { backgroundColor: station.color },
+          disabled && styles.disabled,
+          selected && styles.selected,
+        ]}
+      >
+        <Logo station={station} image={image} textSize={15} />
+      </View>
+    </Pressable>
+  );
+});
+
 /** La imagen de la radio o, si no tiene, su nombre. */
 export function Logo({ station, image, textSize }: { station: Station; image?: string; textSize: number }) {
-  if (image) return <Image source={{ uri: fileUri(image) }} style={styles.picture} />;
+  // Sin el fundido de 300 ms que Android aplica por defecto.
+  if (image) return <Image source={{ uri: fileUri(image) }} fadeDuration={0} style={styles.picture} />;
   // Una palabra por línea, achicando la letra: así no se cortan.
   return (
     <Text

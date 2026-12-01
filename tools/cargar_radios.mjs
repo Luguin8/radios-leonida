@@ -7,13 +7,12 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+
+// Node avisa que interpreta el .ts como módulo: es lo esperado.
+process.removeAllListeners('warning');
+const { extensionOf, kindOf, stationOf } = await import('../src/match.ts');
+
 const PKG = 'com.luguin8.radiosleonida';
-const KINDS = {
-  audio: ['.mp3', '.m4a', '.mp4', '.ogg', '.opus', '.flac', '.wav'],
-  image: ['.png', '.jpg', '.jpeg', '.webp'],
-};
-// Otras formas de escribir algunos nombres.
-const ALIASES = { afrobank: ['afro-bank'], circoloco: ['circo-loco'], worldwide: ['world-wide'] };
 
 const sdk = process.env.ANDROID_HOME ?? 'C:/Android/Sdk';
 const local = path.join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
@@ -31,25 +30,13 @@ if (!folder) throw new Error('Falta la carpeta: node tools/cargar_radios.mjs <ca
 const stationsFile = new URL('../src/stations.ts', import.meta.url);
 const ids = [...fs.readFileSync(stationsFile, 'utf8').matchAll(/id: '([^']+)'/g)].map((m) => m[1]);
 
-/** La radio que aparece nombrada en el archivo, como palabras sueltas y con o sin "FM". */
-function stationOf(file) {
-  const name = path.parse(file).name.toLowerCase();
-  if (ids.includes(name)) return name;
-  const found = ids.filter((id) =>
-    [id, ...(ALIASES[id] ?? [])].some((alias) => {
-      const words = alias.split('-').join('[^a-z0-9]*');
-      return new RegExp(`(^|[^a-z0-9])${words}([^a-z0-9]*fm)?([^a-z0-9]|$)`).test(name);
-    }),
-  );
-  return found.length === 1 ? found[0] : null;
-}
-
 const matches = [];
 for (const file of fs.readdirSync(folder, { recursive: true })) {
-  const extension = path.extname(file).toLowerCase();
-  const kind = Object.keys(KINDS).find((k) => KINDS[k].includes(extension));
+  const name = path.basename(file);
+  const kind = kindOf(name);
   if (!kind) continue;
-  const id = stationOf(file);
+  const extension = `.${extensionOf(name)}`;
+  const id = stationOf(name, ids);
   const repeated = matches.find((m) => m.id === id && m.kind === kind);
   if (!id) console.log(`Se saltea ${file}: no reconozco la radio.`);
   else if (repeated) throw new Error(`Hay dos archivos para ${id}: ${repeated.file} y ${file}`);
