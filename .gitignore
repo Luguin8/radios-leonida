@@ -39,3 +39,19 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# audios y logos: material con derechos de autor, no va al repositorio
+*.mp3
+*.m4a
+*.mp4
+*.ogg
+*.opus
+*.flac
+*.wav
+!/assets/test/*.m4a
+/radios/
+/logos/
+/RADIOS GTA/
+
+# configuración local
+.claude/

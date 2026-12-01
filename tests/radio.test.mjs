@@ -9,7 +9,7 @@ import path from 'node:path';
 const require = createRequire(import.meta.url);
 const ts = require('typescript');
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'radios-'));
-for (const name of ['sync', 'stations', 'radio']) {
+for (const name of ['sync', 'stations', 'clock', 'radio']) {
   const source = fs.readFileSync(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
@@ -21,6 +21,9 @@ fs.writeFileSync(path.join(out, 'library.js'), `
   exports.getEntry = (id) => exports.entries[id] ?? {};
   exports.fileUri = (name) => 'file:///docs/' + name;
   exports.saveDuration = (id, duration) => { exports.entries[id] = { ...exports.entries[id], duration }; };
+  exports.radioState = { shift: 0, frozenAt: null };
+  exports.getState = () => exports.radioState;
+  exports.saveState = (changes) => { exports.radioState = { ...exports.radioState, ...changes }; };
 `);
 fs.mkdirSync(path.join(out, 'node_modules/@rntp/player'), { recursive: true });
 fs.writeFileSync(path.join(out, 'node_modules/@rntp/player/index.js'), `
@@ -59,6 +62,7 @@ const close = (a, b, d = 3600) => assert.ok(sync.loopDistance(a, b, d) < 1, `${a
 const live = (id) => sync.livePosition(3600, sync.offsetFor(id));
 const reset = () => {
   library.entries = Object.fromEntries(['vcrr', 'honey', 'worldwide'].map((id) => [id, { audio: `${id}.m4a` }]));
+  library.radioState = { shift: 0, frozenAt: null };
 };
 
 test('la posición en vivo avanza con el reloj y da la vuelta', () => {
@@ -105,21 +109,21 @@ test('siguiente y anterior saltean radios vacías y dan la vuelta', async () => 
   reset();
   await radio.tune('vcrr');
   // dirty-south entra por su audio de prueba
-  for (const [command, expected] of [['next', 'dirty-south'], ['next', 'honey'], ['next', 'worldwide'], ['next', 'vcrr'], ['previous', 'worldwide']]) {
+  for (const [command, expected] of [['next', 'worldwide'], ['next', 'dirty-south'], ['next', 'honey'], ['next', 'vcrr'], ['previous', 'honey']]) {
     await state.handlers[command]();
     assert.equal(state.queue[1].mediaId, expected);
   }
-  close(state.position, live('worldwide'));
+  close(state.position, live('honey'));
 });
 
 test('apretar dos veces seguidas deja la última radio', async () => {
   reset();
   await radio.tune('dirty-south');
   await Promise.all([radio.step(1), radio.step(1)]);
-  assert.equal(state.queue[1].mediaId, 'worldwide');
+  assert.equal(state.queue[1].mediaId, 'vcrr');
   assert.equal(library.entries.honey.duration, undefined);
   assert.equal(state.volume, 1);
-  close(state.position, live('worldwide'));
+  close(state.position, live('vcrr'));
 });
 
 test('reanudar vuelve al vivo', async () => {
@@ -146,4 +150,83 @@ test('si el archivo tardó en abrir, la duración se mide al empezar a sonar', a
   state.listeners.playing({ playing: true });
   assert.equal(library.entries.honey.duration, 3600);
   close(state.position, live('honey'));
+});
+
+const START = 1_000_000_000_000;
+
+test('pausa total: todas las radios quedan detenidas y siguen desde ahí', async (t) => {
+  reset();
+  t.mock.timers.enable({ apis: ['Date'], now: START });
+  await radio.tune('honey');
+  const stopped = state.position;
+  radio.pauseAll();
+  assert.equal(state.playing, false);
+
+  t.mock.timers.tick(7_700_000);
+  state.position = 0;
+  await radio.togglePlay();
+  assert.equal(state.playing, true);
+  close(state.position, stopped);
+
+  // las que no estaban sonando tampoco avanzaron
+  radio.pauseAll();
+  t.mock.timers.tick(100_000);
+  await radio.tune('vcrr');
+  close(state.position, sync.livePosition(3600, sync.offsetFor('vcrr'), START));
+});
+
+test('pausa total: el botón de los auriculares sigue donde quedó', async (t) => {
+  reset();
+  t.mock.timers.enable({ apis: ['Date'], now: START });
+  await radio.tune('honey');
+  const stopped = state.position;
+  radio.pauseAll();
+  // un aviso atrasado de "está sonando" no la deshace
+  state.listeners.playing({ playing: true });
+  assert.notEqual(library.radioState.frozenAt, null);
+
+  t.mock.timers.tick(500_000);
+  state.position = 0;
+  state.handlers.play({ performDefault: () => (state.playing = true) });
+  close(state.position, stopped);
+  assert.equal(library.radioState.frozenAt, null);
+});
+
+test('adelantar mueve la radio, también en pausa total', async (t) => {
+  reset();
+  t.mock.timers.enable({ apis: ['Date'], now: START });
+  await radio.tune('honey');
+  const before = state.position;
+  radio.skip(300);
+  close(state.position, (before + 300) % 3600);
+
+  radio.pauseAll();
+  radio.skip(30);
+  assert.equal(state.playing, false);
+  close(state.position, (before + 330) % 3600);
+});
+
+test('rueda: las radios sin audio se saltean en el sentido del giro', () => {
+  const available = [true, false, false, true, false];
+  assert.equal(sync.nearest(available, 1, 1), 3);
+  assert.equal(sync.nearest(available, 2, -1), 0);
+  assert.equal(sync.nearest(available, 4, 1), 0); // da la vuelta
+  assert.equal(sync.nearest(available, 2, 0), 3);
+  assert.equal(sync.nearest([false, false], 0, 0), null);
+  assert.equal(sync.wheelDelta(21, 0, 22), 1);
+  assert.equal(sync.wheelDelta(0, 21, 22), -1);
+});
+
+test('auriculares sin nada cargado: play sintoniza la última radio', async () => {
+  reset();
+  state.queue = [];
+  state.playing = false;
+  library.radioState = { shift: 0, frozenAt: Date.now() - 60_000, station: 'honey' };
+  // como recién abierta: módulo nuevo, sin radio actual en memoria
+  delete require.cache[require.resolve(path.join(out, 'radio.js'))];
+  load('radio').playbackSession();
+  await state.handlers.play({ performDefault: () => assert.fail('no hay nada que reanudar') });
+  assert.equal(state.queue[1].mediaId, 'honey');
+  assert.equal(state.playing, true);
+  assert.equal(library.radioState.frozenAt, null);
 });

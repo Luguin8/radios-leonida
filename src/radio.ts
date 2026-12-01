@@ -1,7 +1,8 @@
 import TrackPlayer, { Event, PlayerCommand, RepeatMode } from '@rntp/player';
 
+import { freezeClock, radioNow, resumeClock, skipClock } from './clock';
 import { DEMOS } from './demos';
-import { fileUri, getEntry, saveDuration } from './library';
+import { fileUri, getEntry, getState, saveDuration, saveState } from './library';
 import { STATIONS } from './stations';
 import { livePosition, loopDistance, neighbor, offsetFor } from './sync';
 
@@ -11,7 +12,8 @@ let currentId: string | null = null;
 // Cada cambio de radio invalida al anterior (por si se aprieta varias veces seguidas).
 let generation = 0;
 
-const activeId = () => currentId ?? TrackPlayer.getActiveMediaItem()?.mediaId ?? null;
+const activeId = () =>
+  currentId ?? TrackPlayer.getActiveMediaItem()?.mediaId ?? getState().station ?? null;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** Qué suena en una radio: el audio cargado o, si no hay, el de prueba. */
@@ -50,6 +52,8 @@ export async function tune(id: string): Promise<void> {
 
   const token = ++generation;
   currentId = id;
+  resumeClock();
+  saveState({ station: id });
   const { image } = getEntry(id);
   const item = {
     mediaId: id,
@@ -65,7 +69,7 @@ export async function tune(id: string): Promise<void> {
   TrackPlayer.setRepeatMode(RepeatMode.One);
 
   if (source.duration) {
-    TrackPlayer.seekTo(livePosition(source.duration, source.offset));
+    TrackPlayer.seekTo(livePosition(source.duration, source.offset, radioNow()));
     TrackPlayer.setVolume(1);
     TrackPlayer.play();
     return;
@@ -75,7 +79,7 @@ export async function tune(id: string): Promise<void> {
   TrackPlayer.play();
   const measured = await waitForDuration(id, token);
   if (token !== generation) return;
-  if (measured) TrackPlayer.seekTo(livePosition(measured, source.offset));
+  if (measured) TrackPlayer.seekTo(livePosition(measured, source.offset, radioNow()));
   TrackPlayer.setVolume(1);
 }
 
@@ -86,18 +90,36 @@ export function step(direction: 1 | -1): Promise<void> {
   return target ? tune(target) : Promise.resolve();
 }
 
-/** Vuelve al vivo si quedó atrasada (pausa, llamada, otra app). */
-export function resync(): void {
+/** Salta al punto que marca el reloj de la radio, si quedó corrida. */
+function seekToLive(): void {
   const id = activeId();
   const source = id ? getSource(id) : null;
   if (!id || !source) return;
   // Si la sintonía no llegó a medir el archivo, se mide ahora.
   const duration = source.duration ?? measure(id);
   if (!duration) return;
-  const target = livePosition(duration, source.offset);
+  const target = livePosition(duration, source.offset, radioNow());
   if (loopDistance(TrackPlayer.getProgress().position, target, duration) > MAX_DRIFT_SECONDS) {
     TrackPlayer.seekTo(target);
   }
+}
+
+/** Antes de sonar: vuelve al vivo, o sigue donde quedó tras una pausa total. */
+export function resync(): void {
+  resumeClock();
+  seekToLive();
+}
+
+/** Pausa total: apaga y deja todas las radios detenidas en este punto. */
+export function pauseAll(): void {
+  freezeClock();
+  TrackPlayer.pause();
+}
+
+/** Adelanta todas las radios. */
+export function skip(seconds: number): void {
+  skipClock(seconds);
+  seekToLive();
 }
 
 export function togglePlay(): Promise<void> {
@@ -120,6 +142,11 @@ export function playbackSession(): void {
     next: () => step(1),
     previous: () => step(-1),
     play: (command) => {
+      // Recién abierta la app no hay nada cargado: se sintoniza la última radio.
+      if (!TrackPlayer.getActiveMediaItem()) {
+        const id = activeId();
+        return id ? tune(id) : step(1);
+      }
       resync();
       command.performDefault();
     },
@@ -129,6 +156,7 @@ export function playbackSession(): void {
     capabilities: [PlayerCommand.PlayPause, PlayerCommand.Next, PlayerCommand.Previous],
   });
   TrackPlayer.addEventListener(Event.IsPlayingChanged, ({ playing }) => {
-    if (playing) resync();
+    // El aviso puede llegar tarde, cuando ya se apretó pausa total.
+    if (playing && TrackPlayer.isPlaying()) resync();
   });
 }

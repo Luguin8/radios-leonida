@@ -23,6 +23,27 @@ export function loopDistance(a: number, b: number, duration: number): number {
   return Math.min(diff, duration - diff);
 }
 
+/**
+ * Lugar de la rueda con audio más cercano a `from`. Con dirección busca solo hacia
+ * ese lado, así las radios sin audio se saltean en el sentido del giro.
+ */
+export function nearest(available: boolean[], from: number, direction: -1 | 0 | 1): number | null {
+  const { length } = available;
+  for (let distance = 0; distance < length; distance++) {
+    for (const side of direction ? [direction] : [1, -1]) {
+      const index = (from + distance * side + length * 2) % length;
+      if (available[index]) return index;
+    }
+  }
+  return null;
+}
+
+/** Camino más corto entre dos lugares de la rueda (negativo: hacia atrás). */
+export function wheelDelta(from: number, to: number, length: number): number {
+  const delta = (to - from + length) % length;
+  return delta > length / 2 ? delta - length : delta;
+}
+
 /** Radio siguiente (+1) o anterior (-1), dando la vuelta en los extremos. */
 export function neighbor(ids: string[], current: string | null, direction: 1 | -1): string | null {
   if (ids.length === 0) return null;
