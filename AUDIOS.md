@@ -4,10 +4,9 @@
 
 ## Español
 
-Los audios y los logos **no están en este repositorio ni en el APK**: se copian desde la
-computadora a tu celular por USB. Desde la app no se pueden cargar ni cambiar. Usalos
-solo para uso personal y respetando los derechos de autor y las condiciones del sitio del
-que los bajes.
+Los audios y los logos **no están en este repositorio ni en el APK**: los cargás vos en tu
+celular. Usá solo archivos que tengas derecho a usar, para uso personal y respetando las
+condiciones del sitio del que los bajes.
 
 ### 1. Descargar el audio
 
@@ -41,10 +40,20 @@ Necesitás [yt-dlp](https://github.com/yt-dlp/yt-dlp) y [ffmpeg](https://ffmpeg.
 - Logos (opcional): imágenes cuadradas PNG, JPG o WebP con el nombre de la radio, por
   ejemplo en una subcarpeta `Logos`.
 
-### 3. Copiar al celular
+### 3. Cargarlos desde la app (lo más simple)
 
-Hace falta Node 22 o superior, JDK 17, el SDK de Android y el celular con **depuración
-USB** activada.
+1. Copiá la carpeta al celular, por ejemplo a `Descargas/Radios`. Android no deja elegir
+   la carpeta Descargas entera: tiene que ser una carpeta adentro.
+2. En la app, tocá **CARGAR MIS RADIOS** (o el botón **i** → **AGREGAR RADIOS**).
+3. Elegí la carpeta y aceptá el permiso. Se revisan hasta dos niveles de subcarpetas.
+
+La app guarda su propia copia (necesitás ese espacio libre) y **solo agrega lo que falta**:
+no cambia ni borra. Después podés borrar la carpeta. **Si desinstalás la app, se borra todo.**
+
+### 4. Alternativa: copiar por USB desde la computadora
+
+Sirve para **reemplazar** audios y no usa espacio extra. Hace falta Node 22.18 o superior,
+JDK 17, el SDK de Android y el celular con **depuración USB** activada.
 
 1. Instalá la versión de desarrollo (no borra nada): `npx expo run:android`
 2. Copiá todo: `node tools/cargar_radios.mjs "C:/ruta/a/RADIOS GTA"`
@@ -57,9 +66,9 @@ Volver a cargar un archivo reemplaza el de esa radio. Calculá unos 58 MB por ho
 
 ## English
 
-Audio files and logos are **not part of this repository or the APK**: you copy them from
-your computer to your phone over USB. The app cannot load or change them. Use them for
-personal use only, respecting copyright and the terms of the site you download from.
+Audio files and logos are **not part of this repository or the APK**: you load them onto
+your own phone. Only use files you have the right to use, for personal use, respecting the
+terms of the site you download from.
 
 ### 1. Download the audio
 
@@ -92,10 +101,21 @@ You need [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.
 - Logos (optional): square PNG, JPG or WebP images named after the station, for example
   inside a `Logos` subfolder.
 
-### 3. Copy to the phone
+### 3. Load them from the app (easiest)
 
-You need Node 22 or newer, JDK 17, the Android SDK and a phone with **USB debugging**
-enabled.
+1. Copy the folder to the phone, for example to `Download/Radios`. Android does not allow
+   picking the whole Download folder: use a folder inside it.
+2. In the app, tap **CARGAR MIS RADIOS** (or the **i** button → **AGREGAR RADIOS**).
+3. Pick the folder and allow access. Up to two levels of subfolders are searched.
+
+The app keeps its own copy (you need that free space) and **only adds what is missing**: it
+never replaces or deletes. You can remove the folder afterwards. **Uninstalling the app
+erases everything.**
+
+### 4. Alternative: copy over USB from the computer
+
+Useful to **replace** files, and needs no extra space. You need Node 22.18 or newer, JDK 17,
+the Android SDK and a phone with **USB debugging** enabled.
 
 1. Install the development build (nothing is erased): `npx expo run:android`
 2. Copy everything: `node tools/cargar_radios.mjs "C:/path/to/RADIOS GTA"`

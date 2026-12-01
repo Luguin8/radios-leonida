@@ -1,6 +1,7 @@
 # Cómo usar las radios
 
-Para descargar y cargar audios y logos: [AUDIOS.md](AUDIOS.md).
+Para descargar y cargar audios y logos: [AUDIOS.md](AUDIOS.md). En la app: botón **i** →
+**AGREGAR RADIOS** (solo suma los que faltan).
 
 ## Controles
 
